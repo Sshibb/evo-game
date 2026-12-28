@@ -73,7 +73,41 @@ class Creature:
         r, g, b = colorsys.hsv_to_rgb(h, s, v)
         return int(r * 255), int(g * 255), int(b * 255)
 
-    def step(self, time_scale: float):
+    def step(self, time_scale: float, foods: list):
+
+        # Найти ближайшую еду
+        nearest_food = None
+        min_dist_sq = float('inf')
+        for food in foods:
+            dx = food.x - self.x
+            dy = food.y - self.y
+            dist_sq = dx*dx + dy*dy
+            if dist_sq < min_dist_sq and dist_sq > 0:
+                min_dist_sq = dist_sq
+                nearest_food = food
+
+        # Если еда найдена, повернуть к ней (с некоторой силой "притяжения")
+        if nearest_food:
+            target_angle = math.atan2(nearest_food.y - self.y, nearest_food.x - self.x)
+            # Плавно поворачиваем к цели (чем дальше, тем быстрее поворот)
+            angle_diff = target_angle - self.angle
+            # Нормализуем разницу в диапазон [-pi, pi]
+            angle_diff = (angle_diff + math.pi) % (2*math.pi) - math.pi
+            # Поворачиваем на часть разницы (например, 0.08 радиан за тик)
+            turn_strength = 0.08
+            if abs(angle_diff) < turn_strength:
+                self.angle = target_angle
+            else:
+                self.angle += turn_strength if angle_diff > 0 else -turn_strength
+        else:
+            # Если еды нет, продолжаем случайно блуждать (оставляем старый код)
+            self.angle += random.uniform(-TURN_JITTER, TURN_JITTER)
+
+
+
+
+
+
         """Случайное блуждание: небольшой случайный поворот каждый тик."""
         self.angle += random.uniform(-TURN_JITTER, TURN_JITTER)
 
@@ -122,6 +156,21 @@ class Creature:
         pygame.draw.polygon(surface, self.color, [p1, p2, p3])
 
 
+
+class Food:
+    """Просто еда"""
+    def __init__(self, x=None, y=None):
+        self.x = x if x is not None else random.uniform(20, WIDTH - 20)
+        self.y = y if y is not None else random.uniform(20, HEIGHT - 20)
+        self.radius=5
+        self.color = (255, 200, 100)
+
+        def draw(self, surface):
+            pygame.draw.circle(surface, self.color, (int(self.x), int(self.y)), self.radius)
+
+
+
+
 # ---------------------------------------------------------------------------
 # Мир / симуляция
 # ---------------------------------------------------------------------------
@@ -132,17 +181,45 @@ class World:
         self.tick = 0
         self.reset()
 
+        self.foods = []
+        self.foods_spawn_timer = 0
+
     def reset(self):
         self.creatures = [Creature() for _ in range(CREATURE_COUNT)]
         self.tick = 0
+        
+        self.foods.clear()
+        self.spawn_food(20)
 
     def add_creature(self):
         self.creatures.append(Creature())
 
     def step(self, time_scale: float):
         for c in self.creatures:
-            c.step(time_scale)
+            c.step(time_scale, self.foods)
+
+
+        for c in self.creatures:
+            for food in self.foods[:]:
+
+                dx = c.x - food.x
+                dy = c.y - food.y
+                if dx*dx + dy*dy < (CREATURE_RADIUS + food.radius)**2:
+                    self.foods.remove(food)
+
+
+        self.food_spawn_timer += 1
+        if self.food_spawn_timer >= 60:
+            self.spawn_food(3)
+            self.food_spawn_timer = 0
+
+
         self.tick += 1
+
+
+    def spawn_food(self, count=1):
+        for _ in range(count):
+            self.foods.append(Food())
 
 
 # ---------------------------------------------------------------------------
@@ -190,6 +267,9 @@ class App:
             pygame.draw.line(self.screen, GRID_COLOR, (x, 0), (x, HEIGHT), 1)
         for y in range(0, HEIGHT, 35):
             pygame.draw.line(self.screen, GRID_COLOR, (0, y), (WIDTH, y), 1)
+
+            for food in self.world.foods:
+                food.draw(self.screen)
 
     def draw_panel(self):
         panel_rect = pygame.Rect(0, HEIGHT, WIDTH, 70)
